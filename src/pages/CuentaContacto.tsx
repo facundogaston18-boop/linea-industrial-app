@@ -13,6 +13,7 @@ import { EMPRESA } from "../lib/empresa";
 import { FormContacto, FormMovimiento, type MovimientoInicial } from "../components/Formularios";
 import { Boton, Campo, Cargando, Encabezado, ErrorMsg, InputPlata, Insignia, Modal, Plata, Tarjeta, Vacio } from "../components/ui";
 import { SaldoTexto } from "./Contactos";
+import { CuentaPlegarte } from "../components/CuentaPlegarte";
 
 /** Ficha del contacto con su cuenta corriente (ventas, compras, cobros, pagos y ajustes). */
 export function CuentaContacto() {
@@ -223,6 +224,7 @@ export function CuentaContacto() {
             debemos.
           </p>
         </Tarjeta>
+        {/^plegarte/i.test(c.nombre.trim()) && <CuentaPlegarte saldoAca={saldo} />}
       </div>
 
       <FormContacto
