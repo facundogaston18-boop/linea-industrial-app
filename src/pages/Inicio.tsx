@@ -63,7 +63,7 @@ export function Inicio() {
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Dato etiqueta={`Vendido en ${mes}`} acento>
               <Plata n={data.vendido} />
-              <div className="text-xs font-normal text-apagado">{data.cantVentas} ventas</div>
+              <div className="text-xs font-normal text-apagado">{data.cantVentas} {data.cantVentas === 1 ? "venta" : "ventas"}</div>
             </Dato>
             <Dato etiqueta="Entró a caja">
               <Plata n={data.entro} />
