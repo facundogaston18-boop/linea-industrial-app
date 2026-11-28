@@ -44,6 +44,19 @@ export interface Renglon {
   precio_unitario: number;
   subtotal?: number;
   orden?: number;
+  producto_id?: number | null;
+  unidad?: string;
+}
+
+export interface Producto {
+  id: number;
+  nombre: string;
+  categoria: string;
+  unidad: "unidad" | "metro_lineal" | "m2";
+  precio: number | null;
+  notas: string | null;
+  activo: boolean;
+  orden: number;
 }
 
 export interface Venta {

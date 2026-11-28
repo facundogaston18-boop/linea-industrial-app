@@ -7,6 +7,7 @@ const MENU = [
   { a: "/", t: "Inicio", fin: true },
   { a: "/ventas", t: "Ventas" },
   { a: "/clientes", t: "Clientes" },
+  { a: "/productos", t: "Productos" },
   { a: "/caja", t: "Caja" },
   { a: "/compras", t: "Compras" },
   { a: "/proveedores", t: "Proveedores" },

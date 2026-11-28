@@ -3,7 +3,7 @@ import { supabase } from "../lib/supabase";
 import { ok, traducirError } from "../lib/useDatos";
 import { hoy, MEDIOS, plata } from "../lib/format";
 import { categoriaSistema, traerBilleteras, traerCategorias, traerContactos } from "../lib/catalogos";
-import type { Billetera, Categoria, Contacto, Renglon } from "../lib/tipos";
+import type { Billetera, Categoria, Contacto, Producto, Renglon } from "../lib/tipos";
 import { Boton, Campo, ErrorMsg, InputPlata, Modal, normalizar } from "./ui";
 
 /* ───────────── Selector de contacto con alta rápida ───────────── */
@@ -206,55 +206,82 @@ export function FormContacto({
 }
 
 /* ───────────── Renglones de venta / compra ───────────── */
+const UNIDAD_CANT: Record<string, string> = { unidad: "", metro_lineal: "metros", m2: "m²" };
+
 export function EditorRenglones({
   renglones,
   onCambio,
   sugerencias = [],
+  productos = [],
 }: {
   renglones: Renglon[];
   onCambio: (r: Renglon[]) => void;
   sugerencias?: string[];
+  productos?: Producto[];
 }) {
-  const set = (i: number, k: keyof Renglon, v: unknown) => onCambio(renglones.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  const porNombre = useMemo(() => new Map(productos.map((p) => [normalizar(p.nombre), p])), [productos]);
+  const opciones = useMemo(
+    () => [...new Set([...productos.filter((p) => p.activo).map((p) => p.nombre), ...sugerencias])],
+    [productos, sugerencias],
+  );
+  const set = (i: number, cambios: Partial<Renglon>) => onCambio(renglones.map((r, j) => (j === i ? { ...r, ...cambios } : r)));
+  const cambiarDescripcion = (i: number, txt: string) => {
+    const p = porNombre.get(normalizar(txt));
+    if (p) set(i, { descripcion: p.nombre, producto_id: p.id, unidad: p.unidad, precio_unitario: Number(p.precio ?? renglones[i].precio_unitario ?? 0) });
+    else set(i, { descripcion: txt, producto_id: null, unidad: renglones[i].producto_id ? "unidad" : renglones[i].unidad });
+  };
   const total = renglones.reduce((s, r) => s + (r.cantidad || 0) * (r.precio_unitario || 0), 0);
   return (
     <div className="flex flex-col gap-2">
       <datalist id="sugerencias-renglon">
-        {sugerencias.map((s) => (
+        {opciones.map((s) => (
           <option key={s} value={s} />
         ))}
       </datalist>
-      {renglones.map((r, i) => (
-        <div key={i} className="grid grid-cols-[1fr_auto] gap-2 rounded-md border border-linea p-2 sm:grid-cols-[1fr_5rem_9rem_auto] sm:border-0 sm:p-0">
-          <input
-            className="campo col-span-2 sm:col-span-1"
-            placeholder="Descripción (ej. Barra 2 m varillado roble)"
-            list="sugerencias-renglon"
-            value={r.descripcion}
-            onChange={(e) => set(i, "descripcion", e.target.value)}
-          />
-          <div className="flex gap-2 sm:contents">
+      {renglones.map((r, i) => {
+        const unidadTxt = UNIDAD_CANT[r.unidad ?? "unidad"];
+        return (
+          <div key={i} className="grid grid-cols-[1fr_auto] gap-2 rounded-md border border-linea p-2 sm:grid-cols-[1fr_6.5rem_9rem_auto] sm:border-0 sm:p-0">
             <input
-              className="campo num w-20 text-right sm:w-auto"
-              inputMode="decimal"
-              aria-label="Cantidad"
-              value={r.cantidad}
-              onChange={(e) => set(i, "cantidad", Number(e.target.value.replace(",", ".")) || 0)}
+              className="campo col-span-2 sm:col-span-1"
+              placeholder={productos.length ? "Elegí un producto o escribí (ej. Barra a medida)" : "Descripción"}
+              list="sugerencias-renglon"
+              value={r.descripcion}
+              onChange={(e) => cambiarDescripcion(i, e.target.value)}
             />
-            <InputPlata valor={r.precio_unitario} onCambio={(n) => set(i, "precio_unitario", n)} placeholder="Precio unit." />
+            <div className="flex gap-2 sm:contents">
+              <div className="relative w-28 sm:w-auto">
+                <input
+                  className={`campo num text-right ${unidadTxt ? "pr-14" : ""}`}
+                  inputMode="decimal"
+                  aria-label="Cantidad"
+                  value={r.cantidad}
+                  onChange={(e) => set(i, { cantidad: Number(e.target.value.replace(",", ".")) || 0 })}
+                />
+                {unidadTxt && <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-apagado">{unidadTxt}</span>}
+              </div>
+              <InputPlata valor={r.precio_unitario} onCambio={(n) => set(i, { precio_unitario: n })} placeholder={unidadTxt ? `Precio x ${unidadTxt === "metros" ? "metro" : "m²"}` : "Precio unit."} />
+            </div>
+            <button
+              type="button"
+              className="px-2 text-apagado hover:text-rojo"
+              aria-label="Quitar renglón"
+              onClick={() => onCambio(renglones.filter((_, j) => j !== i))}
+            >
+              ✕
+            </button>
+            {r.producto_id && productos.find((p) => p.id === r.producto_id)?.precio == null && (
+              <span className="col-span-2 text-xs text-naranja sm:col-span-4">Este producto no tiene precio cargado: escribilo a mano.</span>
+            )}
           </div>
-          <button
-            type="button"
-            className="px-2 text-apagado hover:text-rojo"
-            aria-label="Quitar renglón"
-            onClick={() => onCambio(renglones.filter((_, j) => j !== i))}
-          >
-            ✕
-          </button>
-        </div>
-      ))}
+        );
+      })}
       <div className="flex items-center justify-between">
-        <Boton variante="fantasma" className="px-0" onClick={() => onCambio([...renglones, { descripcion: "", cantidad: 1, precio_unitario: 0 }])}>
+        <Boton
+          variante="fantasma"
+          className="px-0"
+          onClick={() => onCambio([...renglones, { descripcion: "", cantidad: 1, precio_unitario: 0, unidad: "unidad", producto_id: null }])}
+        >
           + Agregar renglón
         </Boton>
         <span className="text-sm text-apagado">

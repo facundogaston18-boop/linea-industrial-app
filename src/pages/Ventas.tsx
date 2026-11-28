@@ -4,7 +4,7 @@ import { supabase } from "../lib/supabase";
 import { ok, useDatos } from "../lib/useDatos";
 import { ESTADOS_VENTA, fecha, hoy, MEDIOS, plata } from "../lib/format";
 import { categoriaSistema, traerBilleteras } from "../lib/catalogos";
-import type { Billetera, Renglon, Venta } from "../lib/tipos";
+import type { Billetera, Producto, Renglon, Venta } from "../lib/tipos";
 import { EditorRenglones, SelectorContacto } from "../components/Formularios";
 import { Boton, Buscador, Campo, Cargando, Encabezado, ErrorMsg, InputPlata, Insignia, Modal, normalizar, Pestanas, Plata, Tarjeta, Vacio } from "../components/ui";
 
@@ -130,7 +130,8 @@ export function FormVenta({
   onGuardada: (id: number) => void;
 }) {
   const [contacto, setContacto] = useState<number | null>(null);
-  const [f, setF] = useState({ fecha: hoy(), estado: "confirmada", fecha_entrega: "", descuento: 0, notas: "" });
+  const [f, setF] = useState({ fecha: hoy(), estado: "confirmada", fecha_entrega: "", descuento: 0, notas: "", numero: "" });
+  const [productos, setProductos] = useState<Producto[]>([]);
   const [renglones, setRenglones] = useState<Renglon[]>([]);
   const [pago, setPago] = useState({ monto: 0, billetera_id: 0, medio: "efectivo" });
   const [billeteras, setBilleteras] = useState<Billetera[]>([]);
@@ -148,8 +149,14 @@ export function FormVenta({
       fecha_entrega: venta?.fecha_entrega ?? "",
       descuento: Number(venta?.descuento ?? 0),
       notas: venta?.notas ?? "",
+      numero: venta ? String(venta.numero) : "",
     });
-    setRenglones(renglonesIniciales?.length ? renglonesIniciales.map((r) => ({ ...r })) : [{ descripcion: "", cantidad: 1, precio_unitario: 0 }]);
+    void supabase
+      .from("productos")
+      .select("*")
+      .order("orden")
+      .then((r) => setProductos((r.data ?? []) as Producto[]));
+    setRenglones(renglonesIniciales?.length ? renglonesIniciales.map((r) => ({ ...r })) : [{ descripcion: "", cantidad: 1, precio_unitario: 0, unidad: "unidad", producto_id: null }]);
     void traerBilleteras().then((b) => {
       const bs = b.filter((x) => x.activa);
       setBilleteras(bs);
@@ -172,10 +179,12 @@ export function FormVenta({
     if (!contacto) return setError("Elegí el cliente.");
     if (validos.length === 0) return setError("Agregá al menos un renglón.");
     if (pago.monto > 0 && !pago.billetera_id) return setError("Elegí a qué billetera entra el pago.");
+    const numero = f.numero.trim() ? Number(f.numero.replace(/\D/g, "")) : null;
+    if (f.numero.trim() && !numero) return setError("El número de venta tiene que ser un número.");
     setGuardando(true);
     setError(null);
     try {
-      const datos = {
+      const datos: Record<string, unknown> = {
         fecha: f.fecha,
         contacto_id: contacto,
         estado: f.estado,
@@ -183,6 +192,7 @@ export function FormVenta({
         descuento: f.descuento,
         notas: f.notas || null,
       };
+      if (numero) datos.numero = numero;
       let id = venta?.id;
       if (id) {
         ok(await supabase.from("ventas").update(datos).eq("id", id));
@@ -197,6 +207,8 @@ export function FormVenta({
             descripcion: r.descripcion.trim(),
             cantidad: r.cantidad || 1,
             precio_unitario: r.precio_unitario || 0,
+            producto_id: r.producto_id ?? null,
+            unidad: r.unidad ?? "unidad",
             orden: i,
           })),
         ),
@@ -218,7 +230,8 @@ export function FormVenta({
       }
       onGuardada(id!);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(msg.includes("ventas_numero_key") ? "Ya hay otra venta con ese número." : msg);
     } finally {
       setGuardando(false);
     }
@@ -249,11 +262,14 @@ export function FormVenta({
           <Campo etiqueta="Descuento">
             <InputPlata valor={f.descuento} onCambio={(n) => setF({ ...f, descuento: n })} />
           </Campo>
+          <Campo etiqueta="N° de venta" ayuda={venta ? undefined : "Vacío = el siguiente. Para ventas viejas, poné su número."}>
+            <input className="campo num" inputMode="numeric" placeholder="Automático" value={f.numero} onChange={(e) => setF({ ...f, numero: e.target.value })} />
+          </Campo>
         </div>
 
         <div>
           <div className="mb-2 text-sm text-apagado">Qué se vende</div>
-          <EditorRenglones renglones={renglones} onCambio={setRenglones} sugerencias={sugerencias} />
+          <EditorRenglones renglones={renglones} onCambio={setRenglones} sugerencias={sugerencias} productos={productos} />
         </div>
 
         <Campo etiqueta="Notas (medidas, color, dirección de entrega…)">

@@ -8,6 +8,8 @@ import type { Contacto, Movimiento, Renglon, Venta } from "../lib/tipos";
 import { borrarMovimiento, FormMovimiento } from "../components/Formularios";
 import { Boton, Cargando, Encabezado, ErrorMsg, Plata, Tarjeta, Vacio } from "../components/ui";
 import { EstadoVenta, FormVenta } from "./Ventas";
+import { compartirPdf, pdfVenta, UNIDADES } from "../lib/pdf";
+import { EMPRESA } from "../lib/empresa";
 
 export function VentaDetalle() {
   const { id } = useParams();
@@ -27,6 +29,18 @@ export function VentaDetalle() {
     const c = ok(await supabase.from("contactos").select("*").eq("id", venta.contacto_id).single()) as Contacto;
     return { venta, contacto: c, items: ok(items) as Renglon[], movs: ok(movs) as Movimiento[] };
   }, [id]);
+
+  async function compartir() {
+    if (!data) return;
+    setErr(null);
+    try {
+      const { doc, nombre } = pdfVenta(data.venta, data.contacto, data.items, data.movs);
+      const esPres = data.venta.estado === "presupuesto";
+      await compartirPdf(doc, nombre, `${esPres ? "Presupuesto" : "Venta"} N° ${data.venta.numero} de ${EMPRESA.nombre}`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  }
 
   async function cambiarEstado(estado: string) {
     setErr(null);
@@ -75,6 +89,9 @@ export function VentaDetalle() {
             {venta.pendiente > 0 && !["presupuesto", "anulada"].includes(venta.estado) && (
               <Boton onClick={() => setCobrar(true)}>Registrar cobro</Boton>
             )}
+            <Boton variante="secundario" onClick={() => void compartir()}>
+              {venta.estado === "presupuesto" ? "Compartir presupuesto (PDF)" : "Compartir venta (PDF)"}
+            </Boton>
             <Boton variante="secundario" onClick={() => setEditar(true)}>
               Editar
             </Boton>
@@ -100,7 +117,10 @@ export function VentaDetalle() {
                   {items.map((r) => (
                     <tr key={r.id}>
                       <td>{r.descripcion}</td>
-                      <td className="der num">{Number(r.cantidad)}</td>
+                      <td className="der num whitespace-nowrap">
+                        {Number(r.cantidad).toLocaleString("es-AR")}
+                        {r.unidad && r.unidad !== "unidad" && <span className="ml-1 text-xs text-apagado">{UNIDADES[r.unidad]}</span>}
+                      </td>
                       <td className="der">
                         <Plata n={r.precio_unitario} />
                       </td>

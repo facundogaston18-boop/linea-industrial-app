@@ -17,6 +17,7 @@ import { CuentasCorrientes } from "./pages/CuentasCorrientes";
 import { CuentaContacto } from "./pages/CuentaContacto";
 import { Sueldos } from "./pages/Sueldos";
 import { Ajustes } from "./pages/Ajustes";
+import { Productos } from "./pages/Productos";
 import { Cargando } from "./components/ui";
 
 function App() {
@@ -42,6 +43,7 @@ function App() {
         <Route path="cuentas-corrientes" element={<CuentasCorrientes />} />
         <Route path="cuentas-corrientes/:id" element={<CuentaContacto />} />
         <Route path="sueldos" element={<Sueldos />} />
+        <Route path="productos" element={<Productos />} />
         <Route path="ajustes" element={<Ajustes />} />
         <Route path="*" element={<Inicio />} />
       </Route>

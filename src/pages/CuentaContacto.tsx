@@ -4,7 +4,10 @@ import { supabase } from "../lib/supabase";
 import { ok, useDatos } from "../lib/useDatos";
 import { useAuth } from "../lib/auth";
 import { fecha, hoy } from "../lib/format";
-import type { Contacto, MovimientoCC } from "../lib/tipos";
+import type { Contacto, MovimientoCC, Venta } from "../lib/tipos";
+import { CobroImputado } from "../components/CobroImputado";
+import { compartirPdf, pdfEstadoCuenta } from "../lib/pdf";
+import { EMPRESA } from "../lib/empresa";
 import { FormContacto, FormMovimiento, type MovimientoInicial } from "../components/Formularios";
 import { Boton, Campo, Cargando, Encabezado, ErrorMsg, InputPlata, Insignia, Modal, Plata, Tarjeta, Vacio } from "../components/ui";
 import { SaldoTexto } from "./Contactos";
@@ -15,18 +18,20 @@ export function CuentaContacto() {
   const { esDueno } = useAuth();
   const [editar, setEditar] = useState(false);
   const [mov, setMov] = useState<MovimientoInicial | null>(null);
+  const [imputar, setImputar] = useState<"cobro" | "pago" | null>(null);
   const [ajuste, setAjuste] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const { data, error, cargando, recargar } = useDatos(async () => {
-    const [c, m] = await Promise.all([
+    const [c, m, vp] = await Promise.all([
       supabase.from("contactos").select("*").eq("id", id).single(),
       supabase.from("v_cc_movimientos").select("*").eq("contacto_id", id).order("fecha").order("origen_id"),
+      supabase.from("v_ventas_saldo").select("*").eq("contacto_id", id).gt("pendiente", 0).not("estado", "in", "(presupuesto,anulada)").order("fecha"),
     ]);
     const movs = ok(m) as MovimientoCC[];
     let acum = 0;
     const conSaldo = movs.map((x) => ({ ...x, saldo: (acum += Number(x.importe)) }));
-    return { contacto: ok(c) as Contacto, movs: conSaldo.reverse(), saldo: acum };
+    return { contacto: ok(c) as Contacto, movs: conSaldo.reverse(), saldo: acum, ventasPendientes: ok(vp) as Venta[] };
   }, [id]);
 
   async function borrarAjuste(ajusteId: number) {
@@ -38,7 +43,17 @@ export function CuentaContacto() {
 
   if (cargando && !data) return <Cargando />;
   if (error || !data) return <ErrorMsg msg={error ?? "No se encontró el contacto."} />;
-  const { contacto: c, movs, saldo } = data;
+  const { contacto: c, movs, saldo, ventasPendientes } = data;
+
+  async function compartir() {
+    setErr(null);
+    try {
+      const { doc, nombre } = pdfEstadoCuenta(c, saldo, ventasPendientes, [...movs].reverse());
+      await compartirPdf(doc, nombre, `Estado de cuenta de ${c.nombre} en ${EMPRESA.nombre}`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  }
 
   const enlace = (m: MovimientoCC) =>
     m.origen === "venta" ? `/ventas/${m.origen_id}` : m.origen === "compra" ? `/compras/${m.origen_id}` : null;
@@ -54,24 +69,18 @@ export function CuentaContacto() {
         acciones={
           <>
             {c.es_cliente && (
-              <Boton
-                onClick={() =>
-                  setMov({ tipo: "ingreso", titulo: `Cobro a ${c.nombre}`, contacto_id: c.id, categoria: "Cobro de venta", monto: saldo > 0 ? saldo : 0, descripcion: "Cobro a cuenta" })
-                }
-              >
+              <Boton onClick={() => setImputar("cobro")}>
                 Registrar cobro
               </Boton>
             )}
             {c.es_proveedor && (
-              <Boton
-                variante={c.es_cliente ? "secundario" : "primario"}
-                onClick={() =>
-                  setMov({ tipo: "egreso", titulo: `Pago a ${c.nombre}`, contacto_id: c.id, categoria: "Pago a proveedor", monto: saldo < 0 ? -saldo : 0, descripcion: "Pago a cuenta" })
-                }
-              >
+              <Boton variante={c.es_cliente ? "secundario" : "primario"} onClick={() => setImputar("pago")}>
                 Registrar pago
               </Boton>
             )}
+            <Boton variante="secundario" onClick={() => void compartir()}>
+              Compartir estado de cuenta (PDF)
+            </Boton>
             <Boton variante="secundario" onClick={() => setEditar(true)}>
               Editar datos
             </Boton>
@@ -130,6 +139,26 @@ export function CuentaContacto() {
               </div>
             )}
           </Tarjeta>
+          {ventasPendientes.length > 0 && (
+            <Tarjeta>
+              <div className="border-b border-linea px-4 py-3">
+                <h2 className="titulo text-base">Ventas con saldo</h2>
+              </div>
+              <ul className="divide-y divide-linea text-sm">
+                {ventasPendientes.map((v) => (
+                  <li key={v.id}>
+                    <Link to={`/ventas/${v.id}`} className="flex items-center justify-between px-4 py-2 hover:text-naranja">
+                      <span>
+                        Venta #{v.numero}
+                        <span className="ml-2 text-xs text-apagado">{fecha(v.fecha)}</span>
+                      </span>
+                      <Plata n={v.pendiente} className="text-naranja" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Tarjeta>
+          )}
           <Boton variante="secundario" onClick={() => setAjuste(true)}>
             Cargar saldo inicial o ajuste
           </Boton>
@@ -210,6 +239,18 @@ export function CuentaContacto() {
           onCerrar={() => setMov(null)}
           onGuardado={() => {
             setMov(null);
+            void recargar();
+          }}
+        />
+      )}
+      {imputar && (
+        <CobroImputado
+          abierto
+          contacto={c}
+          tipo={imputar}
+          onCerrar={() => setImputar(null)}
+          onGuardado={() => {
+            setImputar(null);
             void recargar();
           }}
         />
