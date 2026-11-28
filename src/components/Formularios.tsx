@@ -1,0 +1,429 @@
+import { useEffect, useMemo, useState } from "react";
+import { supabase } from "../lib/supabase";
+import { ok, traducirError } from "../lib/useDatos";
+import { hoy, MEDIOS, plata } from "../lib/format";
+import { categoriaSistema, traerBilleteras, traerCategorias, traerContactos } from "../lib/catalogos";
+import type { Billetera, Categoria, Contacto, Renglon } from "../lib/tipos";
+import { Boton, Campo, ErrorMsg, InputPlata, Modal, normalizar } from "./ui";
+
+/* ───────────── Selector de contacto con alta rápida ───────────── */
+export function SelectorContacto({
+  modo,
+  valor,
+  onCambio,
+}: {
+  modo: "cliente" | "proveedor";
+  valor: number | null;
+  onCambio: (id: number | null, c?: Contacto) => void;
+}) {
+  const [lista, setLista] = useState<Contacto[]>([]);
+  const [txt, setTxt] = useState("");
+  const [abierto, setAbierto] = useState(false);
+  const [nuevo, setNuevo] = useState(false);
+
+  useEffect(() => {
+    void traerContactos(modo).then((l) => setLista(l.filter((c) => c.activo)));
+  }, [modo]);
+
+  const elegido = lista.find((c) => c.id === valor);
+  const filtrados = useMemo(() => {
+    const t = normalizar(txt);
+    return lista.filter((c) => !t || normalizar(c.nombre).includes(t) || (c.telefono ?? "").includes(t)).slice(0, 30);
+  }, [lista, txt]);
+
+  return (
+    <div className="relative">
+      <input
+        className="campo"
+        placeholder={modo === "cliente" ? "Buscar cliente…" : "Buscar proveedor…"}
+        value={abierto ? txt : (elegido?.nombre ?? "")}
+        onFocus={() => {
+          setAbierto(true);
+          setTxt("");
+        }}
+        onBlur={() => setTimeout(() => setAbierto(false), 150)}
+        onChange={(e) => setTxt(e.target.value)}
+      />
+      {abierto && (
+        <div className="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-linea bg-panel-2 shadow-xl">
+          {filtrados.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className="block w-full px-3 py-2 text-left text-sm hover:bg-panel hover:text-naranja"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onCambio(c.id, c);
+                setAbierto(false);
+              }}
+            >
+              {c.nombre}
+              {c.telefono && <span className="ml-2 text-xs text-apagado">{c.telefono}</span>}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="block w-full border-t border-linea px-3 py-2 text-left text-sm text-naranja hover:bg-panel"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setNuevo(true);
+              setAbierto(false);
+            }}
+          >
+            + Nuevo {modo}
+            {txt && `: "${txt}"`}
+          </button>
+        </div>
+      )}
+      <FormContacto
+        abierto={nuevo}
+        modo={modo}
+        inicial={{ nombre: txt }}
+        onCerrar={() => setNuevo(false)}
+        onGuardado={(c) => {
+          setLista((l) => [...l, c].sort((a, b) => a.nombre.localeCompare(b.nombre)));
+          onCambio(c.id, c);
+          setNuevo(false);
+        }}
+      />
+    </div>
+  );
+}
+
+/* ───────────── Alta / edición de contacto ───────────── */
+export function FormContacto({
+  abierto,
+  modo,
+  inicial,
+  onCerrar,
+  onGuardado,
+}: {
+  abierto: boolean;
+  modo: "cliente" | "proveedor";
+  inicial?: Partial<Contacto>;
+  onCerrar: () => void;
+  onGuardado: (c: Contacto) => void;
+}) {
+  const vacio: Partial<Contacto> = { es_cliente: modo === "cliente", es_proveedor: modo === "proveedor", activo: true };
+  const [f, setF] = useState<Partial<Contacto>>({ ...vacio, ...inicial });
+  const [error, setError] = useState<string | null>(null);
+  const [guardando, setGuardando] = useState(false);
+
+  useEffect(() => {
+    if (abierto) {
+      setF({ ...vacio, ...inicial });
+      setError(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abierto]);
+
+  const set = (k: keyof Contacto, v: unknown) => setF((x) => ({ ...x, [k]: v }));
+
+  async function guardar() {
+    if (!f.nombre?.trim()) return setError("Poné el nombre.");
+    if (!f.es_cliente && !f.es_proveedor) return setError("Tiene que ser cliente, proveedor o las dos cosas.");
+    setGuardando(true);
+    const datos = {
+      nombre: f.nombre.trim(),
+      es_cliente: f.es_cliente,
+      es_proveedor: f.es_proveedor,
+      telefono: f.telefono || null,
+      email: f.email || null,
+      direccion: f.direccion || null,
+      localidad: f.localidad || null,
+      cuit: f.cuit || null,
+      rubro: f.rubro || null,
+      notas: f.notas || null,
+      activo: f.activo ?? true,
+    };
+    const r = f.id
+      ? await supabase.from("contactos").update(datos).eq("id", f.id).select().single()
+      : await supabase.from("contactos").insert(datos).select().single();
+    setGuardando(false);
+    if (r.error) return setError(traducirError(r.error.message));
+    onGuardado(r.data as Contacto);
+  }
+
+  return (
+    <Modal titulo={f.id ? "Editar contacto" : `Nuevo ${modo}`} abierto={abierto} onCerrar={onCerrar}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Campo etiqueta="Nombre o razón social" className="sm:col-span-2">
+          <input className="campo" autoFocus value={f.nombre ?? ""} onChange={(e) => set("nombre", e.target.value)} />
+        </Campo>
+        <Campo etiqueta="Teléfono / WhatsApp">
+          <input className="campo" inputMode="tel" value={f.telefono ?? ""} onChange={(e) => set("telefono", e.target.value)} />
+        </Campo>
+        <Campo etiqueta="Mail">
+          <input className="campo" type="email" value={f.email ?? ""} onChange={(e) => set("email", e.target.value)} />
+        </Campo>
+        <Campo etiqueta="Dirección">
+          <input className="campo" value={f.direccion ?? ""} onChange={(e) => set("direccion", e.target.value)} />
+        </Campo>
+        <Campo etiqueta="Localidad">
+          <input className="campo" value={f.localidad ?? ""} onChange={(e) => set("localidad", e.target.value)} />
+        </Campo>
+        <Campo etiqueta="CUIT / DNI">
+          <input className="campo" value={f.cuit ?? ""} onChange={(e) => set("cuit", e.target.value)} />
+        </Campo>
+        <Campo etiqueta="Rubro (proveedores)">
+          <input
+            className="campo"
+            placeholder="Madera, hierro, pintura…"
+            value={f.rubro ?? ""}
+            onChange={(e) => set("rubro", e.target.value)}
+          />
+        </Campo>
+        <Campo etiqueta="Notas" className="sm:col-span-2">
+          <textarea className="campo" rows={2} value={f.notas ?? ""} onChange={(e) => set("notas", e.target.value)} />
+        </Campo>
+        <div className="flex flex-wrap gap-4 text-sm sm:col-span-2">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={!!f.es_cliente} onChange={(e) => set("es_cliente", e.target.checked)} /> Es cliente
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={!!f.es_proveedor} onChange={(e) => set("es_proveedor", e.target.checked)} /> Es proveedor
+          </label>
+          {f.id && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={f.activo ?? true} onChange={(e) => set("activo", e.target.checked)} /> Activo
+            </label>
+          )}
+        </div>
+      </div>
+      <div className="mt-4">
+        <ErrorMsg msg={error} />
+      </div>
+      <div className="mt-4 flex justify-end gap-2">
+        <Boton variante="secundario" onClick={onCerrar}>
+          Cancelar
+        </Boton>
+        <Boton onClick={() => void guardar()} disabled={guardando}>
+          Guardar
+        </Boton>
+      </div>
+    </Modal>
+  );
+}
+
+/* ───────────── Renglones de venta / compra ───────────── */
+export function EditorRenglones({
+  renglones,
+  onCambio,
+  sugerencias = [],
+}: {
+  renglones: Renglon[];
+  onCambio: (r: Renglon[]) => void;
+  sugerencias?: string[];
+}) {
+  const set = (i: number, k: keyof Renglon, v: unknown) => onCambio(renglones.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  const total = renglones.reduce((s, r) => s + (r.cantidad || 0) * (r.precio_unitario || 0), 0);
+  return (
+    <div className="flex flex-col gap-2">
+      <datalist id="sugerencias-renglon">
+        {sugerencias.map((s) => (
+          <option key={s} value={s} />
+        ))}
+      </datalist>
+      {renglones.map((r, i) => (
+        <div key={i} className="grid grid-cols-[1fr_auto] gap-2 rounded-md border border-linea p-2 sm:grid-cols-[1fr_5rem_9rem_auto] sm:border-0 sm:p-0">
+          <input
+            className="campo col-span-2 sm:col-span-1"
+            placeholder="Descripción (ej. Barra 2 m varillado roble)"
+            list="sugerencias-renglon"
+            value={r.descripcion}
+            onChange={(e) => set(i, "descripcion", e.target.value)}
+          />
+          <div className="flex gap-2 sm:contents">
+            <input
+              className="campo num w-20 text-right sm:w-auto"
+              inputMode="decimal"
+              aria-label="Cantidad"
+              value={r.cantidad}
+              onChange={(e) => set(i, "cantidad", Number(e.target.value.replace(",", ".")) || 0)}
+            />
+            <InputPlata valor={r.precio_unitario} onCambio={(n) => set(i, "precio_unitario", n)} placeholder="Precio unit." />
+          </div>
+          <button
+            type="button"
+            className="px-2 text-apagado hover:text-rojo"
+            aria-label="Quitar renglón"
+            onClick={() => onCambio(renglones.filter((_, j) => j !== i))}
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      <div className="flex items-center justify-between">
+        <Boton variante="fantasma" className="px-0" onClick={() => onCambio([...renglones, { descripcion: "", cantidad: 1, precio_unitario: 0 }])}>
+          + Agregar renglón
+        </Boton>
+        <span className="text-sm text-apagado">
+          Subtotal <span className="num ml-1 text-texto">{plata(total)}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/* ───────────── Movimiento de caja (cobro, pago, gasto, sueldo) ───────────── */
+export interface MovimientoInicial {
+  tipo: "ingreso" | "egreso";
+  titulo: string;
+  monto?: number;
+  descripcion?: string;
+  contacto_id?: number | null;
+  venta_id?: number | null;
+  compra_id?: number | null;
+  empleado_id?: number | null;
+  liquidacion_id?: number | null;
+  es_adelanto?: boolean;
+  categoria?: string; // nombre de categoría de sistema a preseleccionar
+  elegirContacto?: "cliente" | "proveedor";
+}
+
+export function FormMovimiento({
+  abierto,
+  inicial,
+  onCerrar,
+  onGuardado,
+}: {
+  abierto: boolean;
+  inicial: MovimientoInicial;
+  onCerrar: () => void;
+  onGuardado: () => void;
+}) {
+  const [billeteras, setBilleteras] = useState<Billetera[]>([]);
+  const [categorias, setCategorias] = useState<Categoria[]>([]);
+  const [f, setF] = useState({
+    fecha: hoy(),
+    monto: 0,
+    billetera_id: 0,
+    categoria_id: 0,
+    medio: "efectivo",
+    descripcion: "",
+    contacto_id: null as number | null,
+  });
+  const [error, setError] = useState<string | null>(null);
+  const [guardando, setGuardando] = useState(false);
+
+  useEffect(() => {
+    if (!abierto) return;
+    setError(null);
+    void (async () => {
+      const [b, c] = await Promise.all([traerBilleteras(), traerCategorias()]);
+      const bs = b.filter((x) => x.activa);
+      const cs = c.filter((x) => x.activa && x.tipo === inicial.tipo);
+      setBilleteras(bs);
+      setCategorias(cs);
+      const catId = inicial.categoria ? await categoriaSistema(inicial.categoria, inicial.tipo) : null;
+      setF({
+        fecha: hoy(),
+        monto: inicial.monto ?? 0,
+        billetera_id: bs[0]?.id ?? 0,
+        categoria_id: catId ?? 0,
+        medio: "efectivo",
+        descripcion: inicial.descripcion ?? "",
+        contacto_id: inicial.contacto_id ?? null,
+      });
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abierto]);
+
+  async function guardar() {
+    if (!f.monto || f.monto <= 0) return setError("Poné el monto.");
+    if (!f.billetera_id) return setError("Elegí la billetera.");
+    setGuardando(true);
+    try {
+      ok(
+        await supabase.from("movimientos").insert({
+          fecha: f.fecha,
+          tipo: inicial.tipo,
+          billetera_id: f.billetera_id,
+          monto: f.monto,
+          categoria_id: f.categoria_id || null,
+          medio: f.medio,
+          descripcion: f.descripcion || null,
+          contacto_id: f.contacto_id ?? null,
+          venta_id: inicial.venta_id ?? null,
+          compra_id: inicial.compra_id ?? null,
+          empleado_id: inicial.empleado_id ?? null,
+          liquidacion_id: inicial.liquidacion_id ?? null,
+          es_adelanto: inicial.es_adelanto ?? false,
+        }),
+      );
+      onGuardado();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <Modal titulo={inicial.titulo} abierto={abierto} onCerrar={onCerrar}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Campo etiqueta="Monto">
+          <InputPlata valor={f.monto} onCambio={(n) => setF({ ...f, monto: n })} autoFocus />
+        </Campo>
+        <Campo etiqueta="Fecha">
+          <input className="campo" type="date" value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
+        </Campo>
+        <Campo etiqueta={inicial.tipo === "ingreso" ? "Entra a" : "Sale de"}>
+          <select className="campo" value={f.billetera_id} onChange={(e) => setF({ ...f, billetera_id: Number(e.target.value) })}>
+            {billeteras.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.nombre}
+              </option>
+            ))}
+          </select>
+        </Campo>
+        <Campo etiqueta="Medio">
+          <select className="campo" value={f.medio} onChange={(e) => setF({ ...f, medio: e.target.value })}>
+            {Object.entries(MEDIOS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </Campo>
+        <Campo etiqueta="Categoría">
+          <select className="campo" value={f.categoria_id} onChange={(e) => setF({ ...f, categoria_id: Number(e.target.value) })}>
+            <option value={0}>Sin categoría</option>
+            {categorias.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nombre}
+              </option>
+            ))}
+          </select>
+        </Campo>
+        {inicial.elegirContacto && (
+          <Campo etiqueta={inicial.elegirContacto === "cliente" ? "Cliente (opcional)" : "Proveedor (opcional)"}>
+            <SelectorContacto modo={inicial.elegirContacto} valor={f.contacto_id} onCambio={(id) => setF({ ...f, contacto_id: id })} />
+          </Campo>
+        )}
+        <Campo etiqueta="Detalle" className="sm:col-span-2">
+          <input className="campo" value={f.descripcion} onChange={(e) => setF({ ...f, descripcion: e.target.value })} />
+        </Campo>
+      </div>
+      <div className="mt-4">
+        <ErrorMsg msg={error} />
+      </div>
+      <div className="mt-4 flex justify-end gap-2">
+        <Boton variante="secundario" onClick={onCerrar}>
+          Cancelar
+        </Boton>
+        <Boton onClick={() => void guardar()} disabled={guardando}>
+          Guardar
+        </Boton>
+      </div>
+    </Modal>
+  );
+}
+
+/** Borra un movimiento de caja (y su par si es un pase entre billeteras). */
+export async function borrarMovimiento(id: number, transferencia_id: string | null) {
+  const q = transferencia_id
+    ? supabase.from("movimientos").delete().eq("transferencia_id", transferencia_id)
+    : supabase.from("movimientos").delete().eq("id", id);
+  ok(await q);
+}
