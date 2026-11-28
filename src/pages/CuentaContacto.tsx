@@ -7,6 +7,8 @@ import { fecha, hoy } from "../lib/format";
 import type { Contacto, MovimientoCC, Venta } from "../lib/tipos";
 import { CobroImputado } from "../components/CobroImputado";
 import { compartirPdf, pdfEstadoCuenta } from "../lib/pdf";
+import { textoEstadoCuenta } from "../lib/whatsapp";
+import { BotonWhatsapp } from "../components/BotonWhatsapp";
 import { EMPRESA } from "../lib/empresa";
 import { FormContacto, FormMovimiento, type MovimientoInicial } from "../components/Formularios";
 import { Boton, Campo, Cargando, Encabezado, ErrorMsg, InputPlata, Insignia, Modal, Plata, Tarjeta, Vacio } from "../components/ui";
@@ -81,6 +83,7 @@ export function CuentaContacto() {
             <Boton variante="secundario" onClick={() => void compartir()}>
               Compartir estado de cuenta (PDF)
             </Boton>
+            <BotonWhatsapp texto={() => textoEstadoCuenta(c, saldo, ventasPendientes)} />
             <Boton variante="secundario" onClick={() => setEditar(true)}>
               Editar datos
             </Boton>

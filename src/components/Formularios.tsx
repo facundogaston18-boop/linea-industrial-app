@@ -3,7 +3,7 @@ import { supabase } from "../lib/supabase";
 import { ok, traducirError } from "../lib/useDatos";
 import { hoy, MEDIOS, plata } from "../lib/format";
 import { categoriaSistema, traerBilleteras, traerCategorias, traerContactos } from "../lib/catalogos";
-import type { Billetera, Categoria, Contacto, Producto, Renglon } from "../lib/tipos";
+import { precioDe, type Billetera, type Categoria, type Contacto, type ListaPrecios, type Producto, type Renglon } from "../lib/tipos";
 import { Boton, Campo, ErrorMsg, InputPlata, Modal, normalizar } from "./ui";
 
 /* ───────────── Selector de contacto con alta rápida ───────────── */
@@ -135,6 +135,7 @@ export function FormContacto({
       rubro: f.rubro || null,
       notas: f.notas || null,
       activo: f.activo ?? true,
+      lista_precios: f.lista_precios ?? "general",
     };
     const r = f.id
       ? await supabase.from("contactos").update(datos).eq("id", f.id).select().single()
@@ -172,6 +173,12 @@ export function FormContacto({
             value={f.rubro ?? ""}
             onChange={(e) => set("rubro", e.target.value)}
           />
+        </Campo>
+        <Campo etiqueta="Lista de precios">
+          <select className="campo" value={f.lista_precios ?? "general"} onChange={(e) => set("lista_precios", e.target.value)}>
+            <option value="general">General (clientes)</option>
+            <option value="especial">Especial (Plegarte)</option>
+          </select>
         </Campo>
         <Campo etiqueta="Notas" className="sm:col-span-2">
           <textarea className="campo" rows={2} value={f.notas ?? ""} onChange={(e) => set("notas", e.target.value)} />
@@ -213,11 +220,13 @@ export function EditorRenglones({
   onCambio,
   sugerencias = [],
   productos = [],
+  lista = "general",
 }: {
   renglones: Renglon[];
   onCambio: (r: Renglon[]) => void;
   sugerencias?: string[];
   productos?: Producto[];
+  lista?: ListaPrecios;
 }) {
   const porNombre = useMemo(() => new Map(productos.map((p) => [normalizar(p.nombre), p])), [productos]);
   const opciones = useMemo(
@@ -227,7 +236,7 @@ export function EditorRenglones({
   const set = (i: number, cambios: Partial<Renglon>) => onCambio(renglones.map((r, j) => (j === i ? { ...r, ...cambios } : r)));
   const cambiarDescripcion = (i: number, txt: string) => {
     const p = porNombre.get(normalizar(txt));
-    if (p) set(i, { descripcion: p.nombre, producto_id: p.id, unidad: p.unidad, precio_unitario: Number(p.precio ?? renglones[i].precio_unitario ?? 0) });
+    if (p) set(i, { descripcion: p.nombre, producto_id: p.id, unidad: p.unidad, precio_unitario: precioDe(p, lista) ?? Number(renglones[i].precio_unitario ?? 0) });
     else set(i, { descripcion: txt, producto_id: null, unidad: renglones[i].producto_id ? "unidad" : renglones[i].unidad });
   };
   const total = renglones.reduce((s, r) => s + (r.cantidad || 0) * (r.precio_unitario || 0), 0);
@@ -270,9 +279,15 @@ export function EditorRenglones({
             >
               ✕
             </button>
-            {r.producto_id && productos.find((p) => p.id === r.producto_id)?.precio == null && (
-              <span className="col-span-2 text-xs text-naranja sm:col-span-4">Este producto no tiene precio cargado: escribilo a mano.</span>
-            )}
+            {(() => {
+              const p = r.producto_id ? productos.find((x) => x.id === r.producto_id) : undefined;
+              if (!p) return null;
+              if (precioDe(p, lista) == null)
+                return <span className="col-span-2 text-xs text-naranja sm:col-span-4">Este producto no tiene precio cargado: escribilo a mano.</span>;
+              if (lista === "especial" && p.precio_especial == null)
+                return <span className="col-span-2 text-xs text-naranja sm:col-span-4">Sin precio especial: va el de la lista general.</span>;
+              return null;
+            })()}
           </div>
         );
       })}

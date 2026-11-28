@@ -4,50 +4,91 @@ import { supabase } from "../lib/supabase";
 import { ok, useDatos } from "../lib/useDatos";
 import { ESTADOS_VENTA, fecha, hoy, MEDIOS, plata } from "../lib/format";
 import { categoriaSistema, traerBilleteras } from "../lib/catalogos";
-import type { Billetera, Producto, Renglon, Venta } from "../lib/tipos";
+import { precioDe, type Billetera, type Contacto, type ListaPrecios, type Producto, type Renglon, type Venta } from "../lib/tipos";
 import { EditorRenglones, SelectorContacto } from "../components/Formularios";
 import { Boton, Buscador, Campo, Cargando, Encabezado, ErrorMsg, InputPlata, Insignia, Modal, normalizar, Pestanas, Plata, Tarjeta, Vacio } from "../components/ui";
 
-type Filtro = "curso" | "todas" | "presupuestos" | "deben";
+type Filtro = "todas" | "entregar" | "entregadas" | "deben" | "presupuestos" | "anuladas";
+
+const PARA_ENTREGAR = ["confirmada", "en_fabricacion", "lista"];
+
+function pasa(v: Venta, f: Filtro): boolean {
+  if (f === "entregar") return PARA_ENTREGAR.includes(v.estado);
+  if (f === "entregadas") return v.estado === "entregada";
+  if (f === "presupuestos") return v.estado === "presupuesto";
+  if (f === "anuladas") return v.estado === "anulada";
+  if (f === "deben") return v.pendiente > 0 && !["presupuesto", "anulada"].includes(v.estado);
+  return true;
+}
 
 export function Ventas() {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
-  const [filtro, setFiltro] = useState<Filtro>("todas");
+  const [filtro, setFiltro] = useState<Filtro>((params.get("f") as Filtro) || "todas");
   const [buscar, setBuscar] = useState("");
   const [nueva, setNueva] = useState(params.get("nueva") === "1");
+  const [err, setErr] = useState<string | null>(null);
 
   const { data, error, cargando, recargar } = useDatos(
-    async () => ok(await supabase.from("v_ventas_saldo").select("*").order("fecha", { ascending: false }).order("numero", { ascending: false }).limit(500)) as Venta[],
+    async () => ok(await supabase.from("v_ventas_saldo").select("*").order("fecha", { ascending: false }).order("numero", { ascending: false }).limit(1000)) as Venta[],
   );
 
-  const lista = useMemo(() => {
+  const buscadas = useMemo(() => {
     const t = normalizar(buscar);
-    return (data ?? []).filter((v) => {
-      if (filtro === "curso" && !["confirmada", "en_fabricacion", "lista"].includes(v.estado)) return false;
-      if (filtro === "presupuestos" && v.estado !== "presupuesto") return false;
-      if (filtro === "deben" && (v.pendiente <= 0 || ["presupuesto", "anulada"].includes(v.estado))) return false;
-      return !t || normalizar(v.contacto_nombre).includes(t) || String(v.numero).includes(t);
-    });
-  }, [data, filtro, buscar]);
+    return (data ?? []).filter((v) => !t || normalizar(v.contacto_nombre).includes(t) || String(v.numero).includes(t));
+  }, [data, buscar]);
+
+  const lista = useMemo(() => {
+    const l = buscadas.filter((v) => pasa(v, filtro));
+    // Para entregar: primero las de entrega más cercana (las sin fecha al final).
+    if (filtro === "entregar") l.sort((a, b) => (a.fecha_entrega ?? "9999").localeCompare(b.fecha_entrega ?? "9999") || a.numero - b.numero);
+    return l;
+  }, [buscadas, filtro]);
+
+  const cuenta = (f: Filtro) => buscadas.filter((v) => pasa(v, f)).length;
+  const etiqueta = (f: Filtro, t: string) => {
+    const n = cuenta(f);
+    return n > 0 ? `${t} (${n})` : t;
+  };
+  const totalPendiente = filtro === "deben" ? lista.reduce((s, v) => s + Number(v.pendiente), 0) : 0;
+  const hoyTxt = hoy();
+
+  async function marcarEntregada(v: Venta) {
+    setErr(null);
+    if (!confirm(`¿Marcar entregada la venta #${v.numero} de ${v.contacto_nombre}?`)) return;
+    const r = await supabase.from("ventas").update({ estado: "entregada" }).eq("id", v.id);
+    if (r.error) setErr(r.error.message);
+    void recargar();
+  }
 
   return (
     <>
-      <Encabezado titulo="Ventas" acciones={<Boton onClick={() => setNueva(true)}>+ Nueva venta</Boton>} />
+      <Encabezado
+        titulo="Ventas"
+        sub={filtro === "deben" && totalPendiente > 0 ? `Falta cobrar ${plata(totalPendiente)}` : undefined}
+        acciones={<Boton onClick={() => setNueva(true)}>+ Nueva venta</Boton>}
+      />
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <Pestanas
-          valor={filtro}
-          onCambio={setFiltro}
-          opciones={[
-            { valor: "todas", etiqueta: "Todas" },
-            { valor: "curso", etiqueta: "En curso" },
-            { valor: "deben", etiqueta: "Con saldo" },
-            { valor: "presupuestos", etiqueta: "Presupuestos" },
-          ]}
-        />
+        <div className="max-w-full overflow-x-auto">
+          <Pestanas
+            valor={filtro}
+            onCambio={(f) => {
+              setFiltro(f);
+              setParams(f === "todas" ? {} : { f });
+            }}
+            opciones={[
+              { valor: "todas", etiqueta: "Todas" },
+              { valor: "entregar", etiqueta: etiqueta("entregar", "Para entregar") },
+              { valor: "entregadas", etiqueta: "Entregadas" },
+              { valor: "deben", etiqueta: etiqueta("deben", "Con saldo") },
+              { valor: "presupuestos", etiqueta: etiqueta("presupuestos", "Presupuestos") },
+              { valor: "anuladas", etiqueta: "Anuladas" },
+            ]}
+          />
+        </div>
         <Buscador valor={buscar} onCambio={setBuscar} placeholder="Cliente o número…" />
       </div>
-      <ErrorMsg msg={error} />
+      <ErrorMsg msg={error ?? err} />
       <Tarjeta>
         {cargando && !data ? (
           <Cargando />
@@ -62,33 +103,61 @@ export function Ventas() {
                   <th>Fecha</th>
                   <th>Cliente</th>
                   <th>Estado</th>
+                  <th className="hidden sm:table-cell">Entrega</th>
                   <th className="der">Total</th>
                   <th className="der">Falta cobrar</th>
+                  {filtro === "entregar" && <th></th>}
                 </tr>
               </thead>
               <tbody>
-                {lista.map((v) => (
-                  <tr key={v.id} className="clic" onClick={() => nav(`/ventas/${v.id}`)}>
-                    <td className="num text-apagado">{v.numero}</td>
-                    <td className="whitespace-nowrap">{fecha(v.fecha)}</td>
-                    <td>{v.contacto_nombre}</td>
-                    <td>
-                      <EstadoVenta estado={v.estado} />
-                    </td>
-                    <td className="der">
-                      <Plata n={v.total} />
-                    </td>
-                    <td className="der">
-                      {["presupuesto", "anulada"].includes(v.estado) ? (
-                        <span className="text-apagado">—</span>
-                      ) : v.pendiente > 0 ? (
-                        <Plata n={v.pendiente} className="text-naranja" />
-                      ) : (
-                        <span className="text-xs text-verde">Cobrada</span>
+                {lista.map((v) => {
+                  const atrasada = PARA_ENTREGAR.includes(v.estado) && !!v.fecha_entrega && v.fecha_entrega < hoyTxt;
+                  return (
+                    <tr key={v.id} className="clic" onClick={() => nav(`/ventas/${v.id}`)}>
+                      <td className="num text-apagado">{v.numero}</td>
+                      <td className="whitespace-nowrap">{fecha(v.fecha)}</td>
+                      <td>
+                        {v.contacto_nombre}
+                        {v.fecha_entrega && PARA_ENTREGAR.includes(v.estado) && (
+                          <div className={`text-xs sm:hidden ${atrasada ? "text-rojo" : "text-apagado"}`}>Entrega {fecha(v.fecha_entrega)}</div>
+                        )}
+                      </td>
+                      <td>
+                        <EstadoVenta estado={v.estado} />
+                      </td>
+                      <td className={`hidden whitespace-nowrap sm:table-cell ${atrasada ? "text-rojo" : "text-apagado"}`}>
+                        {v.fecha_entrega ? fecha(v.fecha_entrega) : ""}
+                        {atrasada && <div className="text-xs">Atrasada</div>}
+                      </td>
+                      <td className="der">
+                        <Plata n={v.total} />
+                      </td>
+                      <td className="der">
+                        {["presupuesto", "anulada"].includes(v.estado) ? (
+                          <span className="text-apagado">—</span>
+                        ) : v.pendiente > 0 ? (
+                          <Plata n={v.pendiente} className="text-naranja" />
+                        ) : (
+                          <span className="text-xs text-verde">Cobrada</span>
+                        )}
+                      </td>
+                      {filtro === "entregar" && (
+                        <td className="der">
+                          <button
+                            type="button"
+                            className="whitespace-nowrap rounded-md border border-linea px-2 py-1 text-xs hover:border-verde hover:text-verde"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void marcarEntregada(v);
+                            }}
+                          >
+                            Entregada ✓
+                          </button>
+                        </td>
                       )}
-                    </td>
-                  </tr>
-                ))}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -130,6 +199,7 @@ export function FormVenta({
   onGuardada: (id: number) => void;
 }) {
   const [contacto, setContacto] = useState<number | null>(null);
+  const [lista, setLista] = useState<ListaPrecios>("general");
   const [f, setF] = useState({ fecha: hoy(), estado: "confirmada", fecha_entrega: "", descuento: 0, notas: "", numero: "" });
   const [productos, setProductos] = useState<Producto[]>([]);
   const [renglones, setRenglones] = useState<Renglon[]>([]);
@@ -143,6 +213,14 @@ export function FormVenta({
     if (!abierto) return;
     setError(null);
     setContacto(venta?.contacto_id ?? null);
+    setLista("general");
+    if (venta?.contacto_id)
+      void supabase
+        .from("contactos")
+        .select("lista_precios")
+        .eq("id", venta.contacto_id)
+        .single()
+        .then((r) => setLista(((r.data as { lista_precios?: ListaPrecios } | null)?.lista_precios ?? "general") as ListaPrecios));
     setF({
       fecha: venta?.fecha ?? hoy(),
       estado: venta?.estado ?? "confirmada",
@@ -170,6 +248,22 @@ export function FormVenta({
       .then((r) => setSugerencias([...new Set((r.data ?? []).map((x: { descripcion: string }) => x.descripcion))]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abierto]);
+
+  /** Al cambiar de cliente, los renglones con producto toman el precio de su lista. */
+  function elegirCliente(id: number | null, c?: Contacto) {
+    setContacto(id);
+    const nueva: ListaPrecios = c?.lista_precios ?? "general";
+    if (nueva !== lista) {
+      setRenglones((rs) =>
+        rs.map((r) => {
+          const p = r.producto_id ? productos.find((x) => x.id === r.producto_id) : undefined;
+          const precio = p ? precioDe(p, nueva) : null;
+          return precio != null ? { ...r, precio_unitario: precio } : r;
+        }),
+      );
+    }
+    setLista(nueva);
+  }
 
   const subtotal = renglones.reduce((s, r) => s + (r.cantidad || 0) * (r.precio_unitario || 0), 0);
   const total = Math.max(subtotal - f.descuento, 0);
@@ -241,8 +335,8 @@ export function FormVenta({
     <Modal titulo={venta ? `Editar venta #${venta.numero}` : "Nueva venta"} abierto={abierto} onCerrar={onCerrar} ancho="max-w-3xl">
       <div className="flex flex-col gap-4">
         <div className="grid gap-3 sm:grid-cols-3">
-          <Campo etiqueta="Cliente" className="sm:col-span-2">
-            <SelectorContacto modo="cliente" valor={contacto} onCambio={setContacto} />
+          <Campo etiqueta="Cliente" className="sm:col-span-2" ayuda={lista === "especial" ? "Usa la lista de precios especial" : undefined}>
+            <SelectorContacto modo="cliente" valor={contacto} onCambio={elegirCliente} />
           </Campo>
           <Campo etiqueta="Fecha">
             <input className="campo" type="date" value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
@@ -269,7 +363,7 @@ export function FormVenta({
 
         <div>
           <div className="mb-2 text-sm text-apagado">Qué se vende</div>
-          <EditorRenglones renglones={renglones} onCambio={setRenglones} sugerencias={sugerencias} productos={productos} />
+          <EditorRenglones renglones={renglones} onCambio={setRenglones} sugerencias={sugerencias} productos={productos} lista={lista} />
         </div>
 
         <Campo etiqueta="Notas (medidas, color, dirección de entrega…)">

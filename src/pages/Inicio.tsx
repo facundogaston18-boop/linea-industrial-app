@@ -107,7 +107,7 @@ export function Inicio() {
           <Tarjeta>
             <div className="flex items-center justify-between border-b border-linea px-4 py-3">
               <h2 className="titulo text-base">Pedidos en curso</h2>
-              <Link to="/ventas" className="text-sm text-apagado hover:text-naranja">
+              <Link to="/ventas?f=entregar" className="text-sm text-apagado hover:text-naranja">
                 Ver ventas
               </Link>
             </div>

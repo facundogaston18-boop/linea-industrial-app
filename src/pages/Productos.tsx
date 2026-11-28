@@ -61,6 +61,7 @@ export function Productos() {
                   <th>Producto</th>
                   <th className="hidden sm:table-cell">Categoría</th>
                   <th className="der">Precio</th>
+                  <th className="der hidden sm:table-cell">Precio Plegarte</th>
                   <th></th>
                 </tr>
               </thead>
@@ -76,6 +77,7 @@ export function Productos() {
                       {p.precio == null ? <Insignia tono="naranja">Sin precio</Insignia> : <Plata n={p.precio} />}
                       <div className="text-xs text-apagado">{UNIDAD_TXT[p.unidad]}</div>
                     </td>
+                    <td className="der hidden sm:table-cell">{p.precio_especial == null ? <span className="text-apagado">—</span> : <Plata n={p.precio_especial} />}</td>
                     <td className="der text-sm text-apagado">Editar</td>
                   </tr>
                 ))}
@@ -141,6 +143,7 @@ function FormProducto({
       categoria: f.categoria?.trim() || "Hogar",
       unidad: f.unidad,
       precio: f.precio || null,
+      precio_especial: f.precio_especial || null,
       notas: f.notas || null,
       activo: f.activo ?? true,
     };
@@ -176,6 +179,9 @@ function FormProducto({
         </Campo>
         <Campo etiqueta={f.unidad === "metro_lineal" ? "Precio del metro" : f.unidad === "m2" ? "Precio del m²" : "Precio"} ayuda="Vacío = a confirmar">
           <InputPlata valor={Number(f.precio ?? 0)} onCambio={(n) => setF({ ...f, precio: n || null })} />
+        </Campo>
+        <Campo etiqueta="Precio especial (Plegarte)" ayuda="Vacío = usa el precio general">
+          <InputPlata valor={Number(f.precio_especial ?? 0)} onCambio={(n) => setF({ ...f, precio_especial: n || null })} />
         </Campo>
         <Campo etiqueta="Categoría">
           <input className="campo" list="categorias-productos" value={f.categoria ?? ""} onChange={(e) => setF({ ...f, categoria: e.target.value })} />
@@ -214,13 +220,15 @@ function FormProducto({
 function FormAumento({ abierto, categorias, onCerrar, onGuardado }: { abierto: boolean; categorias: string[]; onCerrar: () => void; onGuardado: () => void }) {
   const [pct, setPct] = useState("");
   const [cat, setCat] = useState("");
+  const [lista, setLista] = useState("ambas");
   const [error, setError] = useState<string | null>(null);
 
   async function aplicar() {
     const n = Number(pct.replace(",", "."));
     if (!n) return setError("Poné el porcentaje.");
-    if (!confirm(`¿Subir ${n}% los precios de ${cat || "todos los productos"}?`)) return;
-    const r = await supabase.rpc("fn_productos_aumentar", { p_porcentaje: n, p_categoria: cat || null });
+    const nomLista = lista === "general" ? " (lista general)" : lista === "especial" ? " (lista Plegarte)" : "";
+    if (!confirm(`¿Subir ${n}% los precios de ${cat || "todos los productos"}${nomLista}?`)) return;
+    const r = await supabase.rpc("fn_productos_aumentar", { p_porcentaje: n, p_categoria: cat || null, p_lista: lista });
     if (r.error) return setError(r.error.message);
     setPct("");
     onGuardado();
@@ -228,7 +236,7 @@ function FormAumento({ abierto, categorias, onCerrar, onGuardado }: { abierto: b
 
   return (
     <Modal titulo="Aumentar precios" abierto={abierto} onCerrar={onCerrar}>
-      <p className="mb-3 text-sm text-apagado">Sube el precio de todos los productos activos con precio cargado, redondeando a la centena.</p>
+      <p className="mb-3 text-sm text-apagado">Sube el precio de los productos activos con precio cargado, redondeando a la centena.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Campo etiqueta="Porcentaje (%)" ayuda="Para bajar, poné un número negativo">
           <input className="campo num" inputMode="decimal" placeholder="10" value={pct} onChange={(e) => setPct(e.target.value)} />
@@ -241,6 +249,13 @@ function FormAumento({ abierto, categorias, onCerrar, onGuardado }: { abierto: b
                 Solo {c}
               </option>
             ))}
+          </select>
+        </Campo>
+        <Campo etiqueta="Lista" className="sm:col-span-2">
+          <select className="campo" value={lista} onChange={(e) => setLista(e.target.value)}>
+            <option value="ambas">Las dos listas</option>
+            <option value="general">Solo la lista general</option>
+            <option value="especial">Solo la lista Plegarte</option>
           </select>
         </Campo>
       </div>

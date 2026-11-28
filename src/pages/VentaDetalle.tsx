@@ -10,6 +10,8 @@ import { Boton, Cargando, Encabezado, ErrorMsg, Plata, Tarjeta, Vacio } from "..
 import { EstadoVenta, FormVenta } from "./Ventas";
 import { compartirPdf, pdfVenta, UNIDADES } from "../lib/pdf";
 import { EMPRESA } from "../lib/empresa";
+import { textoVenta } from "../lib/whatsapp";
+import { BotonWhatsapp } from "../components/BotonWhatsapp";
 
 export function VentaDetalle() {
   const { id } = useParams();
@@ -92,6 +94,7 @@ export function VentaDetalle() {
             <Boton variante="secundario" onClick={() => void compartir()}>
               {venta.estado === "presupuesto" ? "Compartir presupuesto (PDF)" : "Compartir venta (PDF)"}
             </Boton>
+            <BotonWhatsapp texto={() => textoVenta(venta, contacto, items, movs)} />
             <Boton variante="secundario" onClick={() => setEditar(true)}>
               Editar
             </Boton>

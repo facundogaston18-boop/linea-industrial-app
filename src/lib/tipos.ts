@@ -18,6 +18,7 @@ export interface Contacto {
   rubro: string | null;
   notas: string | null;
   activo: boolean;
+  lista_precios?: "general" | "especial";
 }
 
 export interface Billetera {
@@ -54,9 +55,18 @@ export interface Producto {
   categoria: string;
   unidad: "unidad" | "metro_lineal" | "m2";
   precio: number | null;
+  precio_especial?: number | null;
   notas: string | null;
   activo: boolean;
   orden: number;
+}
+
+export type ListaPrecios = "general" | "especial";
+
+/** Precio del producto según la lista del cliente (la especial cae a la general si no tiene). */
+export function precioDe(p: Producto, lista: ListaPrecios = "general"): number | null {
+  if (lista === "especial" && p.precio_especial != null) return Number(p.precio_especial);
+  return p.precio == null ? null : Number(p.precio);
 }
 
 export interface Venta {
