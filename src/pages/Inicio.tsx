@@ -46,11 +46,14 @@ export function Inicio() {
         acciones={
           <>
             <Boton onClick={() => nav("/ventas?nueva=1")}>+ Venta</Boton>
-            <Boton variante="secundario" onClick={() => nav("/compras?nueva=1")}>
-              + Compra
+            <Boton variante="secundario" onClick={() => nav("/ventas?nueva=presupuesto")}>
+              + Presupuesto
+            </Boton>
+            <Boton variante="secundario" onClick={() => nav("/caja?ingreso=1")}>
+              + Entró plata
             </Boton>
             <Boton variante="secundario" onClick={() => nav("/caja?gasto=1")}>
-              + Gasto
+              + Salió plata
             </Boton>
           </>
         }

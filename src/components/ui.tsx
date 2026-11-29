@@ -76,12 +76,15 @@ export function Modal({
   onCerrar,
   children,
   ancho = "max-w-lg",
+  pie,
 }: {
   titulo: string;
   abierto: boolean;
   onCerrar: () => void;
   children: ReactNode;
   ancho?: string;
+  /** Botones de abajo: quedan siempre a la vista (en el celular, pegados al borde). */
+  pie?: ReactNode;
 }) {
   useEffect(() => {
     if (!abierto) return;
@@ -100,7 +103,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={titulo}
-        className={`flex max-h-[92dvh] w-full ${ancho} flex-col rounded-t-xl border border-linea bg-panel sm:rounded-xl`}
+        className={`flex h-[100dvh] w-full ${ancho} flex-col border-linea bg-panel sm:h-auto sm:max-h-[92dvh] sm:rounded-xl sm:border`}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-linea px-5 py-3">
@@ -109,7 +112,10 @@ export function Modal({
             ✕
           </button>
         </div>
-        <div className="overflow-y-auto px-5 py-4">{children}</div>
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
+        {pie && (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-linea px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">{pie}</div>
+        )}
       </div>
     </div>
   );

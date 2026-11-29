@@ -11,7 +11,10 @@ import { Boton, Buscador, Campo, Cargando, Encabezado, ErrorMsg, InputPlata, Ins
 export function Compras() {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
-  const [nueva, setNueva] = useState(params.get("nueva") === "1");
+  const [nueva, setNueva] = useState(false);
+  useEffect(() => {
+    if (params.get("nueva")) setNueva(true);
+  }, [params]);
   const [buscar, setBuscar] = useState("");
   const [filtro, setFiltro] = useState<"todas" | "impagas">("todas");
 

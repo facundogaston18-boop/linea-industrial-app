@@ -26,7 +26,13 @@ export function Ventas() {
   const [params, setParams] = useSearchParams();
   const [filtro, setFiltro] = useState<Filtro>((params.get("f") as Filtro) || "todas");
   const [buscar, setBuscar] = useState("");
-  const [nueva, setNueva] = useState(params.get("nueva") === "1");
+  const [nueva, setNueva] = useState<false | "venta" | "presupuesto">(false);
+  useEffect(() => {
+    const n = params.get("nueva");
+    if (n) setNueva(n === "presupuesto" ? "presupuesto" : "venta");
+    const f = params.get("f") as Filtro | null;
+    if (f) setFiltro(f);
+  }, [params]);
   const [err, setErr] = useState<string | null>(null);
 
   const { data, error, cargando, recargar } = useDatos(
@@ -66,7 +72,14 @@ export function Ventas() {
       <Encabezado
         titulo="Ventas"
         sub={filtro === "deben" && totalPendiente > 0 ? `Falta cobrar ${plata(totalPendiente)}` : undefined}
-        acciones={<Boton onClick={() => setNueva(true)}>+ Nueva venta</Boton>}
+        acciones={
+          <>
+            <Boton onClick={() => setNueva("venta")}>+ Venta</Boton>
+            <Boton variante="secundario" onClick={() => setNueva("presupuesto")}>
+              + Presupuesto
+            </Boton>
+          </>
+        }
       />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="max-w-full overflow-x-auto">
@@ -164,10 +177,11 @@ export function Ventas() {
         )}
       </Tarjeta>
       <FormVenta
-        abierto={nueva}
+        abierto={!!nueva}
+        presupuesto={nueva === "presupuesto"}
         onCerrar={() => {
           setNueva(false);
-          if (params.get("nueva")) setParams({});
+          if (params.get("nueva")) setParams(filtro === "todas" ? {} : { f: filtro });
         }}
         onGuardada={(id) => {
           setNueva(false);
@@ -189,10 +203,12 @@ export function FormVenta({
   abierto,
   venta,
   renglonesIniciales,
+  presupuesto = false,
   onCerrar,
   onGuardada,
 }: {
   abierto: boolean;
+  presupuesto?: boolean;
   venta?: Venta;
   renglonesIniciales?: Renglon[];
   onCerrar: () => void;
@@ -208,10 +224,12 @@ export function FormVenta({
   const [sugerencias, setSugerencias] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
+  const [masDatos, setMasDatos] = useState(false);
 
   useEffect(() => {
     if (!abierto) return;
     setError(null);
+    setMasDatos(!!venta);
     setContacto(venta?.contacto_id ?? null);
     setLista("general");
     if (venta?.contacto_id)
@@ -223,7 +241,7 @@ export function FormVenta({
         .then((r) => setLista(((r.data as { lista_precios?: ListaPrecios } | null)?.lista_precios ?? "general") as ListaPrecios));
     setF({
       fecha: venta?.fecha ?? hoy(),
-      estado: venta?.estado ?? "confirmada",
+      estado: venta?.estado ?? (presupuesto ? "presupuesto" : "confirmada"),
       fecha_entrega: venta?.fecha_entrega ?? "",
       descuento: Number(venta?.descuento ?? 0),
       notas: venta?.notas ?? "",
@@ -331,55 +349,74 @@ export function FormVenta({
     }
   }
 
+  const esPres = f.estado === "presupuesto";
+  const titulo = venta ? `Editar ${esPres ? "presupuesto" : "venta"} #${venta.numero}` : esPres ? "Nuevo presupuesto" : "Nueva venta";
+  const resumenMas = [
+    f.fecha !== hoy() && `Fecha ${fecha(f.fecha)}`,
+    f.fecha_entrega && `Entrega ${fecha(f.fecha_entrega)}`,
+    f.descuento > 0 && `Descuento ${plata(f.descuento)}`,
+    f.numero && `N° ${f.numero}`,
+    !esPres && f.estado !== "confirmada" && ESTADOS_VENTA[f.estado],
+  ].filter(Boolean);
+
   return (
-    <Modal titulo={venta ? `Editar venta #${venta.numero}` : "Nueva venta"} abierto={abierto} onCerrar={onCerrar} ancho="max-w-3xl">
+    <Modal
+      titulo={titulo}
+      abierto={abierto}
+      onCerrar={onCerrar}
+      ancho="max-w-3xl"
+      pie={
+        <>
+          <span className="mr-auto num text-lg font-semibold">{plata(total)}</span>
+          <Boton variante="secundario" onClick={onCerrar}>
+            Cancelar
+          </Boton>
+          <Boton onClick={() => void guardar()} disabled={guardando}>
+            {guardando ? "Guardando…" : venta ? "Guardar" : esPres ? "Guardar presupuesto" : "Guardar venta"}
+          </Boton>
+        </>
+      }
+    >
       <div className="flex flex-col gap-4">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Campo etiqueta="Cliente" className="sm:col-span-2" ayuda={lista === "especial" ? "Usa la lista de precios especial" : undefined}>
-            <SelectorContacto modo="cliente" valor={contacto} onCambio={elegirCliente} />
-          </Campo>
-          <Campo etiqueta="Fecha">
-            <input className="campo" type="date" value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
-          </Campo>
-          <Campo etiqueta="Estado">
-            <select className="campo" value={f.estado} onChange={(e) => setF({ ...f, estado: e.target.value })}>
-              {Object.entries(ESTADOS_VENTA).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </Campo>
-          <Campo etiqueta="Entrega prometida">
-            <input className="campo" type="date" value={f.fecha_entrega} onChange={(e) => setF({ ...f, fecha_entrega: e.target.value })} />
-          </Campo>
-          <Campo etiqueta="Descuento">
-            <InputPlata valor={f.descuento} onCambio={(n) => setF({ ...f, descuento: n })} />
-          </Campo>
-          <Campo etiqueta="N° de venta" ayuda={venta ? undefined : "Vacío = el siguiente. Para ventas viejas, poné su número."}>
-            <input className="campo num" inputMode="numeric" placeholder="Automático" value={f.numero} onChange={(e) => setF({ ...f, numero: e.target.value })} />
-          </Campo>
-        </div>
+        {!venta && (
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-linea bg-fondo p-1">
+            {[
+              ["confirmada", "Venta"],
+              ["presupuesto", "Presupuesto"],
+            ].map(([k, t]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setF({ ...f, estado: k })}
+                className={`rounded-md py-2 text-sm font-semibold ${(k === "presupuesto") === esPres ? "bg-naranja text-black" : "text-apagado"}`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <Campo etiqueta="Cliente" ayuda={lista === "especial" ? "Usa la lista de precios especial" : undefined}>
+          <SelectorContacto modo="cliente" valor={contacto} onCambio={elegirCliente} />
+        </Campo>
 
         <div>
           <div className="mb-2 text-sm text-apagado">Qué se vende</div>
           <EditorRenglones renglones={renglones} onCambio={setRenglones} sugerencias={sugerencias} productos={productos} lista={lista} />
         </div>
 
-        <Campo etiqueta="Notas (medidas, color, dirección de entrega…)">
-          <textarea className="campo" rows={2} value={f.notas} onChange={(e) => setF({ ...f, notas: e.target.value })} />
-        </Campo>
-
-        <div className="flex items-center justify-between rounded-md bg-panel-2 px-4 py-3">
-          <span className="titulo">Total</span>
-          <span className="num text-xl font-semibold">{plata(total)}</span>
-        </div>
-
-        {!venta && f.estado !== "presupuesto" && (
+        {!venta && !esPres && (
           <div className="rounded-md border border-linea p-3">
-            <div className="mb-2 text-sm text-apagado">Seña o pago ahora (opcional)</div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Campo etiqueta="Monto">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="text-sm text-apagado">¿Dejó seña o pagó?</span>
+              {total > 0 && (
+                <button type="button" className="text-sm text-naranja" onClick={() => setPago({ ...pago, monto: total })}>
+                  Pagó todo
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <Campo etiqueta="Monto" className="col-span-2 sm:col-span-1">
                 <InputPlata valor={pago.monto} onCambio={(n) => setPago({ ...pago, monto: n })} />
               </Campo>
               <Campo etiqueta="Entra a">
@@ -401,23 +438,51 @@ export function FormVenta({
                 </select>
               </Campo>
             </div>
-            {total > 0 && (
-              <button type="button" className="mt-2 text-xs text-naranja" onClick={() => setPago({ ...pago, monto: total })}>
-                Pagó todo ({plata(total)})
-              </button>
-            )}
           </div>
         )}
 
-        <ErrorMsg msg={error} />
-        <div className="flex justify-end gap-2">
-          <Boton variante="secundario" onClick={onCerrar}>
-            Cancelar
-          </Boton>
-          <Boton onClick={() => void guardar()} disabled={guardando}>
-            {venta ? "Guardar cambios" : "Guardar venta"}
-          </Boton>
+        <Campo etiqueta="Notas (medidas, color, dirección de entrega…)">
+          <textarea className="campo" rows={2} value={f.notas} onChange={(e) => setF({ ...f, notas: e.target.value })} />
+        </Campo>
+
+        <div className="rounded-md border border-linea">
+          <button type="button" className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm" onClick={() => setMasDatos(!masDatos)}>
+            <span>
+              Más datos
+              <span className="ml-2 text-xs text-apagado">{resumenMas.length ? resumenMas.join(" · ") : "fecha, entrega, descuento, N°"}</span>
+            </span>
+            <span className="text-apagado">{masDatos ? "▲" : "▼"}</span>
+          </button>
+          {masDatos && (
+            <div className="grid grid-cols-2 gap-3 border-t border-linea p-3 sm:grid-cols-3">
+              <Campo etiqueta="Fecha">
+                <input className="campo" type="date" value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
+              </Campo>
+              <Campo etiqueta="Entrega prometida">
+                <input className="campo" type="date" value={f.fecha_entrega} onChange={(e) => setF({ ...f, fecha_entrega: e.target.value })} />
+              </Campo>
+              <Campo etiqueta="Descuento">
+                <InputPlata valor={f.descuento} onCambio={(n) => setF({ ...f, descuento: n })} />
+              </Campo>
+              <Campo etiqueta="N° de venta" ayuda={venta ? undefined : "Vacío = automático"}>
+                <input className="campo num" inputMode="numeric" placeholder="Automático" value={f.numero} onChange={(e) => setF({ ...f, numero: e.target.value })} />
+              </Campo>
+              {(venta || !esPres) && (
+                <Campo etiqueta="Estado" className="col-span-2 sm:col-span-1">
+                  <select className="campo" value={f.estado} onChange={(e) => setF({ ...f, estado: e.target.value })}>
+                    {Object.entries(ESTADOS_VENTA).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </Campo>
+              )}
+            </div>
+          )}
         </div>
+
+        <ErrorMsg msg={error} />
       </div>
     </Modal>
   );

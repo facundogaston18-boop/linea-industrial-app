@@ -109,3 +109,11 @@ input[type="date"].campo::-webkit-calendar-picker-indicator {
 .tabla .der {
   text-align: right;
 }
+
+/* Celular: letra de 16px en los campos para que el iPhone no haga zoom al tocarlos. */
+@media (max-width: 639px) {
+  .campo {
+    font-size: 16px;
+    min-height: 2.9rem;
+  }
+}

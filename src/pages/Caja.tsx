@@ -16,10 +16,18 @@ export function Caja() {
   const [hasta, setHasta] = useState(hoy());
   const [billetera, setBilletera] = useState(0);
   const [buscar, setBuscar] = useState("");
-  const [form, setForm] = useState<MovimientoInicial | null>(
-    params.get("gasto") ? { tipo: "egreso", titulo: "Nuevo gasto", elegirContacto: "proveedor" } : null,
-  );
+  const [form, setForm] = useState<MovimientoInicial | null>(null);
   const [pase, setPase] = useState(false);
+
+  // Accesos rápidos (barra de abajo del celular e Inicio): /caja?gasto=1, ?ingreso=1, ?pase=1
+  useEffect(() => {
+    if (params.get("gasto")) setForm({ tipo: "egreso", titulo: "Salió plata", elegirContacto: "proveedor" });
+    else if (params.get("ingreso")) setForm({ tipo: "ingreso", titulo: "Entró plata", elegirContacto: "cliente" });
+    else if (params.get("pase")) setPase(true);
+  }, [params]);
+  const limpiar = () => {
+    if (params.toString()) setParams({});
+  };
   const [err, setErr] = useState<string | null>(null);
 
   const { data, error, cargando, recargar } = useDatos(async () => {
@@ -196,19 +204,24 @@ export function Caja() {
           inicial={form}
           onCerrar={() => {
             setForm(null);
-            if (params.get("gasto")) setParams({});
+            limpiar();
           }}
           onGuardado={() => {
             setForm(null);
+            limpiar();
             void recargar();
           }}
         />
       )}
       <FormPase
         abierto={pase}
-        onCerrar={() => setPase(false)}
+        onCerrar={() => {
+          setPase(false);
+          limpiar();
+        }}
         onGuardado={() => {
           setPase(false);
+          limpiar();
           void recargar();
         }}
       />

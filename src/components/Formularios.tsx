@@ -233,7 +233,17 @@ export function EditorRenglones({
     () => [...new Set([...productos.filter((p) => p.activo).map((p) => p.nombre), ...sugerencias])],
     [productos, sugerencias],
   );
+  const [foco, setFoco] = useState<number | null>(null);
   const set = (i: number, cambios: Partial<Renglon>) => onCambio(renglones.map((r, j) => (j === i ? { ...r, ...cambios } : r)));
+  const elegir = (i: number, nombre: string) => {
+    cambiarDescripcion(i, nombre);
+    setFoco(null);
+  };
+  const opcionesPara = (txt: string) => {
+    const t = normalizar(txt);
+    const l = t ? opciones.filter((o) => normalizar(o).includes(t)) : productos.filter((p) => p.activo).map((p) => p.nombre);
+    return l.filter((o) => normalizar(o) !== t).slice(0, 8);
+  };
   const cambiarDescripcion = (i: number, txt: string) => {
     const p = porNombre.get(normalizar(txt));
     if (p) set(i, { descripcion: p.nombre, producto_id: p.id, unidad: p.unidad, precio_unitario: precioDe(p, lista) ?? Number(renglones[i].precio_unitario ?? 0) });
@@ -242,22 +252,45 @@ export function EditorRenglones({
   const total = renglones.reduce((s, r) => s + (r.cantidad || 0) * (r.precio_unitario || 0), 0);
   return (
     <div className="flex flex-col gap-2">
-      <datalist id="sugerencias-renglon">
-        {opciones.map((s) => (
-          <option key={s} value={s} />
-        ))}
-      </datalist>
       {renglones.map((r, i) => {
         const unidadTxt = UNIDAD_CANT[r.unidad ?? "unidad"];
         return (
           <div key={i} className="grid grid-cols-[1fr_auto] gap-2 rounded-md border border-linea p-2 sm:grid-cols-[1fr_6.5rem_9rem_auto] sm:border-0 sm:p-0">
-            <input
-              className="campo col-span-2 sm:col-span-1"
-              placeholder={productos.length ? "Elegí un producto o escribí (ej. Barra a medida)" : "Descripción"}
-              list="sugerencias-renglon"
-              value={r.descripcion}
-              onChange={(e) => cambiarDescripcion(i, e.target.value)}
-            />
+            <div className="relative col-span-2 sm:col-span-1">
+              <input
+                className="campo"
+                placeholder={productos.length ? "Tocá para elegir un producto o escribí" : "Descripción"}
+                value={r.descripcion}
+                autoComplete="off"
+                onFocus={() => setFoco(i)}
+                onBlur={() => window.setTimeout(() => setFoco((x) => (x === i ? null : x)), 150)}
+                onChange={(e) => {
+                  cambiarDescripcion(i, e.target.value);
+                  setFoco(i);
+                }}
+              />
+              {foco === i && opcionesPara(r.descripcion).length > 0 && (
+                <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-y-auto rounded-md border border-linea bg-panel-2 shadow-xl">
+                  {opcionesPara(r.descripcion).map((o) => {
+                    const p = porNombre.get(normalizar(o));
+                    const precio = p ? precioDe(p, lista) : null;
+                    return (
+                      <li key={o}>
+                        <button
+                          type="button"
+                          className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm hover:bg-panel active:bg-panel"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => elegir(i, o)}
+                        >
+                          <span>{o}</span>
+                          {p && <span className="num shrink-0 text-xs text-apagado">{precio != null ? plata(precio) + (p.unidad === "metro_lineal" ? "/m" : p.unidad === "m2" ? "/m²" : "") : "sin precio"}</span>}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
             <div className="flex gap-2 sm:contents">
               <div className="relative w-28 sm:w-auto">
                 <input
@@ -402,13 +435,34 @@ export function FormMovimiento({
   }
 
   return (
-    <Modal titulo={inicial.titulo} abierto={abierto} onCerrar={onCerrar}>
+    <Modal
+      titulo={inicial.titulo}
+      abierto={abierto}
+      onCerrar={onCerrar}
+      pie={
+        <>
+          <Boton variante="secundario" onClick={onCerrar}>
+            Cancelar
+          </Boton>
+          <Boton onClick={() => void guardar()} disabled={guardando}>
+            {guardando ? "Guardando…" : "Guardar"}
+          </Boton>
+        </>
+      }
+    >
       <div className="grid gap-3 sm:grid-cols-2">
         <Campo etiqueta="Monto">
           <InputPlata valor={f.monto} onCambio={(n) => setF({ ...f, monto: n })} autoFocus />
         </Campo>
-        <Campo etiqueta="Fecha">
-          <input className="campo" type="date" value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
+        <Campo etiqueta="Categoría">
+          <select className="campo" value={f.categoria_id} onChange={(e) => setF({ ...f, categoria_id: Number(e.target.value) })}>
+            <option value={0}>Sin categoría</option>
+            {categorias.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nombre}
+              </option>
+            ))}
+          </select>
         </Campo>
         <Campo etiqueta={inicial.tipo === "ingreso" ? "Entra a" : "Sale de"}>
           <select className="campo" value={f.billetera_id} onChange={(e) => setF({ ...f, billetera_id: Number(e.target.value) })}>
@@ -428,35 +482,20 @@ export function FormMovimiento({
             ))}
           </select>
         </Campo>
-        <Campo etiqueta="Categoría">
-          <select className="campo" value={f.categoria_id} onChange={(e) => setF({ ...f, categoria_id: Number(e.target.value) })}>
-            <option value={0}>Sin categoría</option>
-            {categorias.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.nombre}
-              </option>
-            ))}
-          </select>
-        </Campo>
         {inicial.elegirContacto && (
           <Campo etiqueta={inicial.elegirContacto === "cliente" ? "Cliente (opcional)" : "Proveedor (opcional)"}>
             <SelectorContacto modo={inicial.elegirContacto} valor={f.contacto_id} onCambio={(id) => setF({ ...f, contacto_id: id })} />
           </Campo>
         )}
-        <Campo etiqueta="Detalle" className="sm:col-span-2">
-          <input className="campo" value={f.descripcion} onChange={(e) => setF({ ...f, descripcion: e.target.value })} />
+        <Campo etiqueta="Detalle">
+          <input className="campo" placeholder="Ej. flete, luz, cobro a Juan" value={f.descripcion} onChange={(e) => setF({ ...f, descripcion: e.target.value })} />
+        </Campo>
+        <Campo etiqueta="Fecha">
+          <input className="campo" type="date" value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
         </Campo>
       </div>
       <div className="mt-4">
         <ErrorMsg msg={error} />
-      </div>
-      <div className="mt-4 flex justify-end gap-2">
-        <Boton variante="secundario" onClick={onCerrar}>
-          Cancelar
-        </Boton>
-        <Boton onClick={() => void guardar()} disabled={guardando}>
-          Guardar
-        </Boton>
       </div>
     </Modal>
   );

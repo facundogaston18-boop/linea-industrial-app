@@ -132,7 +132,22 @@ export function CobroImputado({
   }
 
   return (
-    <Modal titulo={`${esCobro ? "Cobro a" : "Pago a"} ${contacto.nombre}`} abierto={abierto} onCerrar={onCerrar} ancho="max-w-2xl">
+    <Modal
+      titulo={`${esCobro ? "Cobro a" : "Pago a"} ${contacto.nombre}`}
+      abierto={abierto}
+      onCerrar={onCerrar}
+      ancho="max-w-2xl"
+      pie={
+        <>
+          <Boton variante="secundario" onClick={onCerrar}>
+            Cancelar
+          </Boton>
+          <Boton onClick={() => void guardar()} disabled={guardando}>
+            Guardar {esCobro ? "cobro" : "pago"}
+          </Boton>
+        </>
+      }
+    >
       <div className="grid gap-3 sm:grid-cols-2">
         <Campo etiqueta="Monto" ayuda={deudaTotal > 0 ? `${esCobro ? "Debe" : "Le debemos"} ${plata(deudaTotal)} en ${esCobro ? "ventas" : "compras"}` : undefined}>
           <InputPlata valor={f.monto} onCambio={cambiarMonto} autoFocus />
@@ -204,14 +219,6 @@ export function CobroImputado({
 
       <div className="mt-4">
         <ErrorMsg msg={error} />
-      </div>
-      <div className="mt-4 flex justify-end gap-2">
-        <Boton variante="secundario" onClick={onCerrar}>
-          Cancelar
-        </Boton>
-        <Boton onClick={() => void guardar()} disabled={guardando}>
-          Guardar {esCobro ? "cobro" : "pago"}
-        </Boton>
       </div>
     </Modal>
   );
