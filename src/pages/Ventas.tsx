@@ -368,9 +368,11 @@ export function FormVenta({
       pie={
         <>
           <span className="mr-auto num text-lg font-semibold">{plata(total)}</span>
-          <Boton variante="secundario" onClick={onCerrar}>
-            Cancelar
-          </Boton>
+          <span className="hidden sm:block">
+            <Boton variante="secundario" onClick={onCerrar}>
+              Cancelar
+            </Boton>
+          </span>
           <Boton onClick={() => void guardar()} disabled={guardando}>
             {guardando ? "Guardando…" : venta ? "Guardar" : esPres ? "Guardar presupuesto" : "Guardar venta"}
           </Boton>

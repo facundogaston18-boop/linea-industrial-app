@@ -213,7 +213,7 @@ export function FormContacto({
 }
 
 /* ───────────── Renglones de venta / compra ───────────── */
-const UNIDAD_CANT: Record<string, string> = { unidad: "", metro_lineal: "metros", m2: "m²" };
+const UNIDAD_CANT: Record<string, string> = { unidad: "", metro_lineal: "m", m2: "m²" };
 
 export function EditorRenglones({
   renglones,
@@ -292,9 +292,9 @@ export function EditorRenglones({
               )}
             </div>
             <div className="flex gap-2 sm:contents">
-              <div className="relative w-28 sm:w-auto">
+              <div className="relative w-32 shrink-0 sm:w-auto">
                 <input
-                  className={`campo num text-right ${unidadTxt ? "pr-14" : ""}`}
+                  className={`campo num text-right ${unidadTxt ? "pr-9" : ""}`}
                   inputMode="decimal"
                   aria-label="Cantidad"
                   value={r.cantidad}
@@ -302,7 +302,7 @@ export function EditorRenglones({
                 />
                 {unidadTxt && <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-apagado">{unidadTxt}</span>}
               </div>
-              <InputPlata valor={r.precio_unitario} onCambio={(n) => set(i, { precio_unitario: n })} placeholder={unidadTxt ? `Precio x ${unidadTxt === "metros" ? "metro" : "m²"}` : "Precio unit."} />
+              <InputPlata valor={r.precio_unitario} onCambio={(n) => set(i, { precio_unitario: n })} placeholder={unidadTxt ? `Precio x ${unidadTxt === "m" ? "metro" : "m²"}` : "Precio unit."} />
             </div>
             <button
               type="button"
